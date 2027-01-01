@@ -20,6 +20,7 @@ You can configure the inactivity timeout by setting the `INACTIVITY_TIMEOUT_MINS
 ### Security
 
 All communication between the outpost and Vigilant is done over HTTPS. Vigilant maintains a root CA certificate that is used to sign the outpost certificates.  
+The outpost and Vigilant share a secret: the outpost sends it to register, and Vigilant sends it with every check. The outpost verifies Vigilant's certificate before sending the secret.  
 When the outpost registers itself with Vigilant, it will receive a signed certificate that it will use for all future communication.
 
 ## Run Check API
@@ -41,7 +42,8 @@ Example single check payload:
 The outpost is configured using environment variables. Create a `.env` file in the root directory with the following variables:
 
 - `VIGILANT_URL` (required): The URL of your Vigilant instance
-- `OUTPOST_SECRET` (required): The secret key used to authenticate with Vigilant
+- `OUTPOST_SECRET` (required): The secret key used to authenticate with Vigilant, the same value as `UPTIME_OUTPOST_SECRET` in Vigilant. The outpost refuses to start without it
+- `VIGILANT_SKIP_TLS_VERIFY` (optional): Set to `true` to accept a self-signed certificate on `VIGILANT_URL`. The outpost sends its secret to Vigilant, so only use this on a network you trust
 - `INACTIVITY_TIMEOUT_MINS` (optional): Number of minutes of inactivity before auto-restart (default: 60)
 - `PORT` (optional): The port the outpost will listen on (default: randomly assigned between 1000-10000)
 - `IP` (optional): The public IP address of the outpost (default: auto-detected)
