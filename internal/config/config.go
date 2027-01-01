@@ -21,12 +21,18 @@ type Config struct {
 	Latitude              float64
 	Longitude             float64
 	OutpostSecret         string
+	SkipTLSVerify         bool
 	InactivityTimeoutMins int
 }
 
 func Load() *Config {
 	vigilantURL := os.Getenv("VIGILANT_URL")
 	outpostSecret := os.Getenv("OUTPOST_SECRET")
+	if outpostSecret == "" {
+		log.Printf("OUTPOST_SECRET is not set, exiting: set it to the UPTIME_OUTPOST_SECRET of your Vigilant instance")
+		os.Exit(1)
+	}
+	skipTLSVerify, _ := strconv.ParseBool(os.Getenv("VIGILANT_SKIP_TLS_VERIFY"))
 	hostname := getHostname()
 	port := getPort(hostname)
 	ip := getPublicIP()
@@ -70,6 +76,7 @@ func Load() *Config {
 		Latitude:              latitude,
 		Longitude:             longitude,
 		OutpostSecret:         outpostSecret,
+		SkipTLSVerify:         skipTLSVerify,
 		InactivityTimeoutMins: inactivityTimeoutMins,
 	}
 }

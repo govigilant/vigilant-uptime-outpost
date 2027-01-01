@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -12,14 +14,6 @@ import (
 
 	"vigilant-uptime-outpost/internal/config"
 )
-
-var httpClient = &http.Client{
-	Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true,
-		},
-	},
-}
 
 type Registration struct {
 	IP        string  `json:"ip"`
@@ -39,10 +33,21 @@ type RegistrationResponse struct {
 type Registrar struct {
 	cfg      *config.Config
 	certData *RegistrationResponse
+	client   *http.Client
 }
 
 func New(cfg *config.Config) *Registrar {
-	return &Registrar{cfg: cfg}
+	return &Registrar{
+		cfg: cfg,
+		client: &http.Client{
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{
+					// The outpost secret is sent to Vigilant, so only skip verification when explicitly asked to.
+					InsecureSkipVerify: cfg.SkipTLSVerify,
+				},
+			},
+		},
+	}
 }
 
 func (r *Registrar) Info() Registration {
@@ -85,7 +90,7 @@ func (r *Registrar) Register(ctx context.Context) error {
 		if r.cfg.OutpostSecret != "" {
 			req.Header.Set("Authorization", "Bearer "+r.cfg.OutpostSecret)
 		}
-		resp, err := httpClient.Do(req)
+		resp, err := r.client.Do(req)
 		if err == nil && resp.StatusCode < 300 {
 			// Parse the response to get certificates
 			var regResp RegistrationResponse
@@ -101,10 +106,18 @@ func (r *Registrar) Register(ctx context.Context) error {
 			return nil
 		}
 		if resp != nil {
-			log.Printf("error registering with Vigilant at %s: %v %s", url, err, resp.Status)
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			resp.Body.Close()
+			log.Printf("error registering with Vigilant at %s: %s %s", url, resp.Status, strings.TrimSpace(string(body)))
+			if resp.StatusCode == http.StatusUnauthorized {
+				log.Printf("Vigilant rejected the outpost secret: OUTPOST_SECRET must match UPTIME_OUTPOST_SECRET in Vigilant")
+			}
 		} else {
 			log.Printf("error registering with Vigilant at %s: %v", url, err)
+			var certErr *tls.CertificateVerificationError
+			if errors.As(err, &certErr) {
+				log.Printf("could not verify Vigilant's TLS certificate, set VIGILANT_SKIP_TLS_VERIFY=true if it uses a self-signed certificate")
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -134,7 +147,7 @@ func (r *Registrar) Unregister(ctx context.Context) error {
 	if r.cfg.OutpostSecret != "" {
 		req.Header.Set("Authorization", "Bearer "+r.cfg.OutpostSecret)
 	}
-	resp, err := httpClient.Do(req)
+	resp, err := r.client.Do(req)
 	if err != nil {
 		log.Printf("error unregistering from Vigilant at %s: %v", url, err)
 		return err
